@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CSV Dashboard (offline)</title>
+  <style>
+    :root{
+      --bg:#0b1220; --text:#e7eefc; --muted:#9fb0d0;
+      --border:rgba(255,255,255,.10); --shadow:0 12px 35px rgba(0,0,0,.35);
+      --good:#2dd4bf; --warn:#fbbf24; --radius:16px;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;
+      background: radial-gradient(1200px 800px at 10% 10%, rgba(122,162,255,.14), transparent 60%),
+                  radial-gradient(900px 600px at 90% 30%, rgba(45,212,191,.12), transparent 55%),
+                  var(--bg);
+      color:var(--text);
+    }
+    header{
+      padding:20px 18px 10px;
+      max-width:1200px; margin:0 auto;
+      display:flex; gap:14px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap;
+    }
+    .title{display:flex; flex-direction:column; gap:6px}
+    h1{margin:0; font-size:20px}
+    .subtitle{margin:0; color:var(--muted); font-size:13px; line-height:1.3}
+    .actions{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .btn{
+      cursor:pointer; border:1px solid var(--border);
+      background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      color:var(--text); padding:10px 12px; border-radius:12px;
+      box-shadow: var(--shadow); font-size:13px;
+    }
+    .btn.secondary{box-shadow:none; background:transparent}
+    .file{
+      border:1px dashed rgba(122,162,255,.35);
+      background:rgba(255,255,255,.03);
+      padding:10px 12px; border-radius:12px; color:var(--muted);
+      display:flex; align-items:center; gap:10px;
+    }
+    input[type="file"]{display:none}
+    main{max-width:1200px; margin:0 auto; padding:0 18px 26px}
+    .grid{display:grid; gap:14px; grid-template-columns:1fr}
+    @media (min-width:980px){ .grid{grid-template-columns:420px 1fr;} }
+    .card{
+      border:1px solid var(--border);
+      background:linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
+      border-radius:var(--radius);
+      box-shadow:var(--shadow);
+      overflow:hidden;
+    }
+    .card h2{
+      margin:0; padding:14px 14px 10px; font-size:14px; color:var(--muted);
+      border-bottom:1px solid rgba(255,255,255,.06);
+      background:rgba(0,0,0,.08);
+    }
+    .card .body{padding:14px}
+    .kpis{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+    .kpi{background:rgba(255,255,255,.03); border:1px solid rgba(255,255,255,.06); border-radius:14px; padding:12px;}
+    .kpi .label{color:var(--muted); font-size:12px}
+    .kpi .value{margin-top:6px; font-size:16px; font-weight:650}
+    .controls{display:grid; gap:10px}
+    .row{display:grid; gap:8px}
+    label{font-size:12px; color:var(--muted)}
+    select, input[type="datetime-local"], input[type="text"]{
+      width:100%; padding:10px 10px; border-radius:12px;
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(10,15,26,.6); color:var(--text); outline:none;
+    }
+    .hint{color:var(--muted); font-size:12px; line-height:1.35}
+    .dropzone{
+      border:1px dashed rgba(255,255,255,.20);
+      border-radius:14px; padding:12px; background:rgba(255,255,255,.02);
+      color:var(--muted); text-align:center;
+    }
+    .dropzone.dragover{border-color:rgba(122,162,255,.6); color:var(--text); background:rgba(122,162,255,.08)}
+    .chartWrap{padding:10px 14px 16px}
+    canvas{width:100%; height:320px; display:block;}
+    @media(min-width:980px){ canvas{height:420px;} }
+    .tableWrap{max-height:420px; overflow:auto; border-top:1px solid rgba(255,255,255,.06)}
+    table{width:100%; border-collapse:collapse; font-size:13px}
+    th, td{padding:10px 12px; border-bottom:1px solid rgba(255,255,255,.06); white-space:nowrap}
+    th{position:sticky; top:0; background:rgba(10,15,26,.95); color:var(--muted); font-weight:600; z-index:1}
+    tr:hover td{background:rgba(122,162,255,.06)}
+    .pill{display:inline-flex; align-items:center; gap:6px; padding:4px 8px; border-radius:999px;
+      border:1px solid rgba(255,255,255,.10); background:rgba(255,255,255,.03); font-size:12px;}
+    .pill.good{border-color:rgba(45,212,191,.35); background:rgba(45,212,191,.10)}
+    .pill.warn{border-color:rgba(251,191,36,.35); background:rgba(251,191,36,.10)}
+    .footerNote{padding:10px 14px; color:var(--muted); font-size:12px}
+    .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;}
+  </style>
+</head>
+
+<body>
+  <header>
+    <div class="title">
+      <h1>CSV Dashboard (offline)</h1>
+      <p class="subtitle">Nu depinde de CDN. Parsează CSV și desenează graficul direct pe &lt;canvas&gt;.</p>
+    </div>
+
+    <div class="actions">
+      <label class="file btn secondary">
+        <span>📄 Alege CSV</span>
+        <input id="fileInput" type="file" accept=".csv,text/csv" />
+      </label>
+      <button id="btnUseDemo" class="btn">Folosește date demo</button>
+      <button id="btnDownloadFiltered" class="btn">Descarcă CSV filtrat</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Rezumat & filtre</h2>
+      <div class="body">
+        <div id="dropzone" class="dropzone">Trage CSV-ul aici (drag & drop) sau apasă „Alege CSV”.</div>
+
+        <div style="height:12px"></div>
+
+        <div class="kpis">
+          <div class="kpi"><div class="label">Puncte</div><div id="kpiPoints" class="value">—</div></div>
+          <div class="kpi"><div class="label">Canale</div><div id="kpiChannels" class="value">—</div></div>
+          <div class="kpi"><div class="label">Interval timp</div><div id="kpiRange" class="value">—</div></div>
+          <div class="kpi"><div class="label">Ultimul timestamp</div><div id="kpiLast" class="value">—</div></div>
+        </div>
+
+        <div style="height:14px"></div>
+
+        <div class="controls">
+          <div class="row">
+            <label for="channelSelect">Canal</label>
+            <select id="channelSelect" multiple size="6"></select>
+            <div class="hint">Tip: selectează mai multe canale cu Ctrl/⌘.</div>
+          </div>
+
+          <div class="row">
+            <label for="fromDt">De la</label>
+            <input id="fromDt" type="datetime-local" />
+          </div>
+
+          <div class="row">
+            <label for="toDt">Până la</label>
+            <input id="toDt" type="datetime-local" />
+          </div>
+
+          <div class="row">
+            <label for="searchText">Caută (canal sau valoare)</label>
+            <input id="searchText" type="text" placeholder="ex: Ch1 sau 23." />
+          </div>
+
+          <div class="row">
+            <button id="btnApply" class="btn">Aplică filtre</button>
+            <div id="status" class="hint"></div>
+          </div>
+
+          <div class="hint">
+            Format așteptat: <span class="mono">timestamp, channel, value</span> (cu sau fără header).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Grafic & date</h2>
+      <div class="chartWrap">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <span id="formatPill" class="pill">Format: —</span>
+          <span id="filteredPill" class="pill good">Filtrat: —</span>
+          <span id="legendPill" class="pill">Legendă: —</span>
+        </div>
+        <canvas id="tsChart"></canvas>
+      </div>
+
+      <div class="tableWrap">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Channel</th><th style="text-align:right;">Value</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="footerNote">Dacă graficul era gol înainte, cauza tipică e că librăriile din CDN nu se încarcă fără internet. Varianta asta funcționează offline.</div>
+    </section>
+  </main>
+
+<script>
+  const DEMO_CSV = `"2025-10-28 16:55:48","Ch1","23.1"
+"2025-10-28 16:55:48","Ch2","42.9"
+"2025-10-28 16:39:15","Ch1","22.3"
+"2025-10-28 16:39:15","Ch2","34.3"
+"2025-10-28 16:39:06","Ch1","23.0"
+"2025-10-28 16:39:06","Ch2","45.2"
+"2025-10-28 16:39:02","Ch1","23.7"
+"2025-10-28 16:39:02","Ch2","26.3"`;
+
+  const fileInput = document.getElementById("fileInput");
+  const dropzone = document.getElementById("dropzone");
+  const btnUseDemo = document.getElementById("btnUseDemo");
+  const btnApply = document.getElementById("btnApply");
+  const btnDownloadFiltered = document.getElementById("btnDownloadFiltered");
+
+  const kpiPoints = document.getElementById("kpiPoints");
+  const kpiChannels = document.getElementById("kpiChannels");
+  const kpiRange = document.getElementById("kpiRange");
+  const kpiLast = document.getElementById("kpiLast");
+
+  const channelSelect = document.getElementById("channelSelect");
+  const fromDt = document.getElementById("fromDt");
+  const toDt = document.getElementById("toDt");
+  const searchText = document.getElementById("searchText");
+
+  const tbody = document.getElementById("tbody");
+  const status = document.getElementById("status");
+  const formatPill = document.getElementById("formatPill");
+  const filteredPill = document.getElementById("filteredPill");
+  const legendPill = document.getElementById("legendPill");
+
+  const canvas = document.getElementById("tsChart");
+  const ctx = canvas.getContext("2d");
+
+  let rowsAll = [];
+  let rowsFiltered = [];
+
+  function pad2(n){ return String(n).padStart(2,'0'); }
+  function fmtLocal(dt){
+    return `${dt.getFullYear()}-${pad2(dt.getMonth()+1)}-${pad2(dt.getDate())} ${pad2(dt.getHours())}:${pad2(dt.getMinutes())}:${pad2(dt.getSeconds())}`;
+  }
+  function toLocalInputValue(date){
+    return `${date.getFullYear()}-${pad2(date.getMonth()+1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  }
+  function uniq(arr){ return Array.from(new Set(arr)); }
+
+  function parseDateFlex(s){
+    const t = (s ?? "").toString().trim().replace(/^"|"$/g,"");
+    // Accept: YYYY-MM-DD HH:mm:ss
+    const m = t.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (m){
+      const y=+m[1], mo=+m[2]-1, d=+m[3], hh=+m[4], mm=+m[5], ss=+(m[6]||0);
+      const dt = new Date(y,mo,d,hh,mm,ss);
+      return isNaN(dt.getTime()) ? null : dt;
+    }
+    // Try Date.parse
+    const dt2 = new Date(t);
+    return isNaN(dt2.getTime()) ? null : dt2;
+  }
+
+  // Minimal CSV parser (handles quotes + commas)
+  function parseCsv(text){
+    const lines = text.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n")
+      .map(l => l.trim()).filter(l => l.length>0);
+
+    const rows = [];
+    for (const line of lines){
+      const cols = [];
+      let cur = "", inQ = false;
+      for (let i=0;i<line.length;i++){
+        const ch = line[i];
+        if (ch === '"'){
+          if (inQ && line[i+1] === '"'){ cur += '"'; i++; }
+          else inQ = !inQ;
+        } else if (ch === ',' && !inQ){
+          cols.push(cur); cur = "";
+        } else {
+          cur += ch;
+        }
+      }
+      cols.push(cur);
+      rows.push(cols.map(c=>c.trim()));
+    }
+    return rows;
+  }
+
+  function detectAndNormalize(rawRows){
+    if (!rawRows.length) return { out: [], fmt: "—" };
+
+    // Heuristic header detection
+    const r0 = rawRows[0];
+    const c0 = (r0[0]||"").toLowerCase();
+    const c1 = (r0[1]||"").toLowerCase();
+    const c2 = (r0[2]||"").toLowerCase();
+    const headerHint = c0.includes("time") || c0.includes("date") || c1.includes("chan") || c2.includes("val") || c2.includes("value");
+
+    // If not header, expect [ts, channel, value]
+    if (!headerHint){
+      const out = [];
+      for (const r of rawRows){
+        if (r.length < 3) continue;
+        const ts = parseDateFlex(r[0]);
+        const channel = (r[1]||"").replace(/^"|"$/g,"").trim();
+        const value = Number(String(r[2]||"").replace(/^"|"$/g,"").trim().replace(",", "."));
+        if (!ts || !channel || !Number.isFinite(value)) continue;
+        out.push({ ts, channel, value });
+      }
+      return { out, fmt: "fără header (timestamp, channel, value)" };
+    }
+
+    // Header: map keys -> indices
+    const headers = rawRows[0].map(h => (h||"").replace(/^"|"$/g,"").trim());
+    const lower = headers.map(h => h.toLowerCase());
+    const idxTime = lower.findIndex(h => h.includes("time") || h.includes("date"));
+    const idxChan = lower.findIndex(h => h.includes("chan"));
+    const idxVal  = lower.findIndex(h => h.includes("val") || h.includes("value"));
+    const it = idxTime>=0 ? idxTime : 0;
+    const ic = idxChan>=0 ? idxChan : 1;
+    const iv = idxVal>=0 ? idxVal : 2;
+
+    const out = [];
+    for (let i=1;i<rawRows.length;i++){
+      const r = rawRows[i];
+      if (r.length < 3) continue;
+      const ts = parseDateFlex(r[it]);
+      const channel = (r[ic]||"").replace(/^"|"$/g,"").trim();
+      const value = Number(String(r[iv]||"").replace(/^"|"$/g,"").trim().replace(",", "."));
+      if (!ts || !channel || !Number.isFinite(value)) continue;
+      out.push({ ts, channel, value });
+    }
+    return { out, fmt: `cu header (time=${headers[it]}, channel=${headers[ic]}, value=${headers[iv]})` };
+  }
+
+  function parseCsvText(text){
+    status.textContent = "Parsez CSV…";
+    const rawRows = parseCsv(text);
+    const { out, fmt } = detectAndNormalize(rawRows);
+    formatPill.textContent = "Format: " + fmt;
+
+    if (!out.length){
+      status.textContent = "Nu am putut interpreta rânduri valide. Verifică formatul CSV.";
+      formatPill.className = "pill warn";
+      rowsAll = [];
+      rowsFiltered = [];
+      renderAll();
+      return;
+    }
+
+    formatPill.className = "pill";
+    rowsAll = out.sort((a,b)=>a.ts-b.ts);
+    applyFilters(true);
+  }
+
+  function setChannelOptions(){
+    const channels = uniq(rowsAll.map(r=>r.channel)).sort();
+    channelSelect.innerHTML = "";
+    for (const ch of channels){
+      const opt = document.createElement("option");
+      opt.value = ch; opt.textContent = ch; opt.selected = true;
+      channelSelect.appendChild(opt);
+    }
+  }
+
+  function setDefaultDateRange(){
+    if (!rowsAll.length) return;
+    fromDt.value = toLocalInputValue(rowsAll[0].ts);
+    toDt.value = toLocalInputValue(rowsAll[rowsAll.length-1].ts);
+  }
+
+  function getSelectedChannels(){
+    return Array.from(channelSelect.selectedOptions).map(o=>o.value);
+  }
+
+  function applyFilters(resetUI=false){
+    if (!rowsAll.length){ renderAll(); return; }
+
+    if (resetUI){
+      setChannelOptions();
+      setDefaultDateRange();
+      searchText.value = "";
+    }
+
+    const sel = new Set(getSelectedChannels());
+    const from = fromDt.value ? new Date(fromDt.value) : null;
+    const to = toDt.value ? new Date(toDt.value) : null;
+    const q = (searchText.value||"").trim().toLowerCase();
+
+    rowsFiltered = rowsAll.filter(r=>{
+      if (sel.size && !sel.has(r.channel)) return false;
+      if (from && r.ts < from) return false;
+      if (to && r.ts > to) return false;
+      if (q){
+        if (!r.channel.toLowerCase().includes(q) && !String(r.value).toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+
+    renderAll();
+    status.textContent = `Rânduri afișate: ${rowsFiltered.length} / ${rowsAll.length}`;
+    filteredPill.textContent = `Filtrat: ${rowsFiltered.length} / ${rowsAll.length}`;
+    filteredPill.className = "pill " + (rowsFiltered.length ? "good" : "warn");
+  }
+
+  function renderKPIs(){
+    kpiPoints.textContent = String(rowsAll.length || "—");
+    kpiChannels.textContent = String(uniq(rowsAll.map(r=>r.channel)).length || "—");
+    if (rowsAll.length){
+      const min=rowsAll[0].ts, max=rowsAll[rowsAll.length-1].ts;
+      kpiRange.textContent = `${fmtLocal(min)} → ${fmtLocal(max)}`;
+      kpiLast.textContent = fmtLocal(max);
+    } else {
+      kpiRange.textContent = "—"; kpiLast.textContent = "—";
+    }
+  }
+
+  function renderTable(){
+    tbody.innerHTML = "";
+    const limit = 2000;
+    const slice = rowsFiltered.slice(0,limit);
+    for (const r of slice){
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="mono">${fmtLocal(r.ts)}</td><td>${r.channel}</td><td class="mono" style="text-align:right;">${r.value}</td>`;
+      tbody.appendChild(tr);
+    }
+    if (rowsFiltered.length > limit){
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td colspan="3" style="color:var(--muted);">Afișez primele ${limit} rânduri (din ${rowsFiltered.length}).</td>`;
+      tbody.appendChild(tr);
+    }
+  }
+
+  // Simple deterministic palette (HSL) for N series
+  function seriesColor(i, n){
+    const hue = (i * (360 / Math.max(1,n))) % 360;
+    return `hsl(${hue}, 70%, 60%)`;
+  }
+
+  function resizeCanvasToCSS(){
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(300, Math.round(rect.width));
+    const h = Math.max(220, Math.round(rect.height));
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return { w, h };
+  }
+
+  function drawChart(){
+    const { w, h } = resizeCanvasToCSS();
+    ctx.clearRect(0,0,w,h);
+
+    // Background
+    ctx.fillStyle = "rgba(255,255,255,0.02)";
+    ctx.fillRect(0,0,w,h);
+
+    if (!rowsFiltered.length){
+      ctx.fillStyle = "rgba(159,176,208,0.9)";
+      ctx.font = "14px ui-sans-serif,system-ui";
+      ctx.fillText("Nu sunt date pentru filtrele selectate.", 16, 28);
+      legendPill.textContent = "Legendă: —";
+      return;
+    }
+
+    // Group by channel
+    const channels = uniq(rowsFiltered.map(r=>r.channel)).sort();
+    const series = channels.map(ch => rowsFiltered.filter(r=>r.channel===ch).sort((a,b)=>a.ts-b.ts));
+
+    // Domains
+    let minT = Infinity, maxT = -Infinity;
+    let minY = Infinity, maxY = -Infinity;
+    for (const s of series){
+      for (const p of s){
+        const t = p.ts.getTime();
+        if (t<minT) minT=t;
+        if (t>maxT) maxT=t;
+        if (p.value<minY) minY=p.value;
+        if (p.value>maxY) maxY=p.value;
+      }
+    }
+    if (!isFinite(minT) || !isFinite(maxT) || minT===maxT){ maxT = minT + 1; }
+    if (!isFinite(minY) || !isFinite(maxY) || minY===maxY){ maxY = minY + 1; }
+
+    // Padding
+    const padY = (maxY-minY) * 0.08;
+    minY -= padY; maxY += padY;
+
+    // Plot area
+    const margin = { l: 56, r: 16, t: 14, b: 42 };
+    const pw = w - margin.l - margin.r;
+    const ph = h - margin.t - margin.b;
+
+    const xScale = t => margin.l + ( (t - minT) / (maxT - minT) ) * pw;
+    const yScale = y => margin.t + (1 - ( (y - minY) / (maxY - minY) )) * ph;
+
+    // Grid + axes
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+
+    // y grid
+    const yTicks = 5;
+    ctx.font = "12px ui-sans-serif,system-ui";
+    ctx.fillStyle = "rgba(159,176,208,0.9)";
+    for (let i=0;i<=yTicks;i++){
+      const yy = margin.t + (i/yTicks)*ph;
+      ctx.beginPath(); ctx.moveTo(margin.l, yy); ctx.lineTo(margin.l+pw, yy); ctx.stroke();
+      const val = (maxY - (i/yTicks)*(maxY-minY));
+      ctx.fillText(val.toFixed(2), 10, yy+4);
+    }
+
+    // x grid
+    const xTicks = 4;
+    for (let i=0;i<=xTicks;i++){
+      const xx = margin.l + (i/xTicks)*pw;
+      ctx.beginPath(); ctx.moveTo(xx, margin.t); ctx.lineTo(xx, margin.t+ph); ctx.stroke();
+      const t = new Date(minT + (i/xTicks)*(maxT-minT));
+      const lbl = `${pad2(t.getHours())}:${pad2(t.getMinutes())}:${pad2(t.getSeconds())}`;
+      const lbl2 = `${t.getFullYear()}-${pad2(t.getMonth()+1)}-${pad2(t.getDate())}`;
+      const text = (i===0 || i===xTicks) ? `${lbl2} ${lbl}` : lbl;
+      const tw = ctx.measureText(text).width;
+      ctx.fillText(text, xx - tw/2, margin.t+ph+26);
+    }
+
+    // Axes border
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.strokeRect(margin.l, margin.t, pw, ph);
+
+    // Draw series
+    series.forEach((s, idx) => {
+      const color = seriesColor(idx, series.length);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      let started = false;
+      for (const p of s){
+        const x = xScale(p.ts.getTime());
+        const y = yScale(p.value);
+        if (!started){ ctx.moveTo(x,y); started=true; }
+        else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+
+      // points (small)
+      ctx.fillStyle = color;
+      for (const p of s){
+        const x = xScale(p.ts.getTime());
+        const y = yScale(p.value);
+        ctx.beginPath(); ctx.arc(x,y,2,0,Math.PI*2); ctx.fill();
+      }
+    });
+
+    // Legend pill (text)
+    legendPill.textContent = "Legendă: " + channels.join(", ");
+  }
+
+  function renderAll(){
+    renderKPIs();
+    renderTable();
+    drawChart();
+  }
+
+  function downloadFilteredCsv(){
+    if (!rowsFiltered.length){ alert("Nu există rânduri filtrate de descărcat."); return; }
+    const lines = ["timestamp,channel,value"];
+    for (const r of rowsFiltered){
+      lines.push(`"${fmtLocal(r.ts)}","${r.channel}","${r.value}"`);
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = "filtered.csv"; a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function readFile(file){
+    const reader = new FileReader();
+    reader.onload = () => parseCsvText(String(reader.result || ""));
+    reader.onerror = () => status.textContent = "Eroare la citirea fișierului.";
+    reader.readAsText(file);
+  }
+
+  fileInput.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (file) readFile(file);
+  });
+
+  dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault(); dropzone.classList.remove("dragover");
+    const file = e.dataTransfer.files?.[0];
+    if (file) readFile(file);
+  });
+
+  btnUseDemo.addEventListener("click", () => parseCsvText(DEMO_CSV));
+  btnApply.addEventListener("click", () => applyFilters(false));
+  btnDownloadFiltered.addEventListener("click", downloadFilteredCsv);
+
+  // Redraw on resize so canvas matches CSS size
+  window.addEventListener("resize", () => drawChart());
+
+  // Auto-load demo
+  parseCsvText(DEMO_CSV);
+</script>
+</body>
+</html>
